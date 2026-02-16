@@ -1,0 +1,222 @@
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    PHASE 5 ARCHITECTURE DIAGRAM                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+                              ┌──────────────┐
+                              │   Frontend   │
+                              │  (Next.js)   │
+                              │  Port 3000   │
+                              └──────┬───────┘
+                                     │
+                                     │ HTTP
+                                     ▼
+                              ┌──────────────┐
+                              │   Backend    │
+                              │  (FastAPI)   │◄──── PHASE 4 (Existing)
+                              │  Port 8000   │      DO NOT MODIFY
+                              └──────┬───────┘
+                                     │
+                                     │ Publishes Events
+                                     ▼
+                         ┌───────────────────────┐
+                         │   Kafka (Redpanda)    │
+                         │   Topic: task-events  │
+                         │   Port 9092           │
+                         └───────────┬───────────┘
+                                     │
+                    ┌────────────────┼────────────────┐
+                    │                │                │
+                    │ Dapr Pub/Sub   │                │
+                    │                │                │
+        ┌───────────▼──────┐  ┌──────▼──────┐  ┌─────▼──────────┐
+        │  Notification    │  │  Recurring  │  │  Audit Log     │
+        │    Service       │  │    Task     │  │    Service     │
+        │                  │  │   Service   │  │                │
+        │  Port: 8001      │  │  Port: 8002 │  │  Port: 8003    │
+        │                  │  │             │  │                │
+        │  Consumes:       │  │  Consumes:  │  │  Consumes:     │
+        │  • task.created  │  │  • task.    │  │  • ALL events  │
+        │  • task.updated  │  │    completed│  │                │
+        │  • task.         │  │             │  │  Provides:     │
+        │    completed     │  │  Creates:   │  │  • Query API   │
+        │  • reminder.     │  │  • Next     │  │  • Statistics  │
+        │    triggered     │  │    recurring│  │  • Audit trail │
+        │                  │  │    task     │  │                │
+        │  Actions:        │  │             │  │  Storage:      │
+        │  • Log to        │  │  Logic:     │  │  • In-memory   │
+        │    console       │  │  • Calculate│  │  • File        │
+        │  • (Ready for    │  │    next due │  │  • (Ready for  │
+        │    email/SMS)    │  │    date     │  │    database)   │
+        └──────────────────┘  └─────────────┘  └────────────────┘
+                │                     │                  │
+                │                     │                  │
+                └─────────────────────┴──────────────────┘
+                              PHASE 5 (New)
+                         Consumer Microservices
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         EVENT FLOW EXAMPLE                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+Step 1: User creates a task
+    Frontend → Backend → Database (PostgreSQL)
+
+Step 2: Backend publishes event to Kafka
+    Event: {
+      "event_type": "task.created",
+      "user_id": "user-123",
+      "task_id": "456",
+      "title": "Buy groceries",
+      "timestamp": "2026-02-07T12:00:00Z"
+    }
+
+Step 3: Dapr delivers event to all subscribers
+    ┌─────────────────────────────────────────────────────────┐
+    │ Notification Service                                     │
+    │ → Logs: "📧 NOTIFICATION: User user-123 - New task     │
+    │          created: 'Buy groceries' (ID: 456)"            │
+    └─────────────────────────────────────────────────────────┘
+
+    ┌─────────────────────────────────────────────────────────┐
+    │ Audit Log Service                                        │
+    │ → Stores: {                                             │
+    │     "timestamp": "2026-02-07T12:00:00Z",                │
+    │     "event_type": "task.created",                       │
+    │     "user_id": "user-123",                              │
+    │     "task_id": "456",                                   │
+    │     "action": "TASK_CREATED"                            │
+    │   }                                                      │
+    │ → Logs: "📝 AUDIT LOG: TASK_CREATED - User: user-123"  │
+    └─────────────────────────────────────────────────────────┘
+
+    ┌─────────────────────────────────────────────────────────┐
+    │ Recurring Task Service                                   │
+    │ → Ignores (only processes task.completed events)        │
+    └─────────────────────────────────────────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      DEPLOYMENT ARCHITECTURE                                 │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+Kubernetes Cluster:
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                                                                              │
+│  ┌─────────────────────┐  ┌─────────────────────┐  ┌────────────────────┐ │
+│  │ Pod: notification   │  │ Pod: recurring-task │  │ Pod: audit-log     │ │
+│  │ ┌─────────────────┐ │  │ ┌─────────────────┐ │  │ ┌────────────────┐ │ │
+│  │ │ notification-   │ │  │ │ recurring-task- │ │  │ │ audit-log-     │ │ │
+│  │ │ service         │ │  │ │ service         │ │  │ │ service        │ │ │
+│  │ │ (FastAPI)       │ │  │ │ (FastAPI)       │ │  │ │ (FastAPI)      │ │ │
+│  │ └─────────────────┘ │  │ └─────────────────┘ │  │ └────────────────┘ │ │
+│  │ ┌─────────────────┐ │  │ ┌─────────────────┐ │  │ ┌────────────────┐ │ │
+│  │ │ daprd (sidecar) │ │  │ │ daprd (sidecar) │ │  │ │ daprd (sidecar)│ │ │
+│  │ └─────────────────┘ │  │ └─────────────────┘ │  │ └────────────────┘ │ │
+│  └─────────────────────┘  └─────────────────────┘  └────────────────────┘ │
+│                                                                              │
+│  ┌──────────────────────────────────────────────────────────────────────┐  │
+│  │                    Dapr Component: kafka-pubsub                       │  │
+│  │                    (Shared by all services)                           │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         FILE STRUCTURE                                       │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+phase_5/
+│
+├── services/                          ← NEW: Consumer microservices
+│   ├── notification-service/
+│   │   ├── src/
+│   │   │   └── main.py                (FastAPI app, event handlers)
+│   │   ├── Dockerfile                 (Container config)
+│   │   └── requirements.txt           (Python dependencies)
+│   │
+│   ├── recurring-task-service/
+│   │   ├── src/
+│   │   │   └── main.py                (Recurrence logic)
+│   │   ├── Dockerfile
+│   │   └── requirements.txt
+│   │
+│   └── audit-log-service/
+│       ├── src/
+│       │   └── main.py                (Audit logging + query API)
+│       ├── Dockerfile
+│       └── requirements.txt
+│
+├── dapr/
+│   └── components/
+│       └── pubsub.yaml                ← UPDATED: Added consumer scopes
+│
+├── k8s/                               ← NEW: Kubernetes deployments
+│   ├── notification-service-deployment.yaml
+│   ├── recurring-task-service-deployment.yaml
+│   └── audit-log-service-deployment.yaml
+│
+├── docker-compose.phase5.yml          ← NEW: Local testing
+├── build_phase5_images.sh             ← NEW: Build script (Linux/Mac)
+├── build_phase5_images.bat            ← NEW: Build script (Windows)
+├── deploy_phase5_k8s.sh               ← NEW: K8s deployment script
+├── verify_phase5.sh                   ← NEW: Verification script
+│
+└── Documentation:                     ← NEW: Complete docs
+    ├── PHASE5_README.md               (Technical documentation)
+    ├── PHASE5_QUICKSTART.md           (5-minute quick start)
+    └── PHASE5_IMPLEMENTATION_SUMMARY.md (This summary)
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    QUICK START COMMANDS                                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+1. Build images:
+   ./build_phase5_images.sh
+
+2. Start services (Docker Compose):
+   docker network create todo-network
+   docker-compose -f docker-compose.phase5.yml up -d
+
+3. Verify:
+   ./verify_phase5.sh
+
+4. Test:
+   curl http://localhost:8001/health
+   curl http://localhost:8002/health
+   curl http://localhost:8003/health
+
+5. View logs:
+   docker logs notification-service -f
+   docker logs recurring-task-service -f
+   docker logs audit-log-service -f
+
+6. Query audit logs:
+   curl http://localhost:8003/audit-logs
+   curl http://localhost:8003/audit-logs/stats
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         SUCCESS CRITERIA                                     │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ Phase 5 is working when:
+
+1. All 3 services start without errors
+2. Health checks return 200 OK
+3. Creating a task in Phase 4 triggers:
+   - Notification service logs: "📧 NOTIFICATION: New task created"
+   - Audit log service logs: "📝 AUDIT LOG: TASK_CREATED"
+4. Audit logs API returns events: GET /audit-logs
+5. No errors in service logs
+6. Phase 4 continues to work normally (no breaking changes)
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    PHASE 5 STATUS: ✅ COMPLETE                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+All consumer microservices implemented and ready for deployment.
+Follow PHASE5_QUICKSTART.md to get started in 5 minutes.

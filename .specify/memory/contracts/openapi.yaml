@@ -1,0 +1,492 @@
+openapi: 3.0.3
+info:
+  title: Phase 5 Todo API Extensions
+  description: API extensions for event-driven todo features while maintaining Phase 4 compatibility
+  version: 5.0.0
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+  - url: https://api.example.com
+    description: Production server
+
+paths:
+  # Extended Phase 4 endpoints (backward compatible)
+  /api/tasks:
+    get:
+      summary: List user's tasks with optional filtering
+      description: Retrieve tasks with support for advanced filtering by priority, tags, due dates
+      parameters:
+        - name: priority
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [low, medium, high, urgent]
+          description: Filter by priority level
+        - name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by specific tag
+        - name: due_after
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Filter tasks with due date after specified time
+        - name: due_before
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Filter tasks with due date before specified time
+        - name: completed
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Filter by completion status
+        - name: sort_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [due_date, priority, created_at, title]
+          description: Sort results by specified field
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+          description: Sort order (ascending or descending)
+      responses:
+        '200':
+          description: List of tasks matching filters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TodoItem'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      summary: Create a new task (Phase 4 + new features)
+      description: Create a new task with support for due dates, priorities, tags, recurrence, and reminders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+              properties:
+                title:
+                  type: string
+                  maxLength: 255
+                description:
+                  type: string
+                completed:
+                  type: boolean
+                  default: false
+                due_date:
+                  type: string
+                  format: date-time
+                priority:
+                  type: string
+                  enum: [low, medium, high, urgent]
+                  default: medium
+                tags:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 10
+                recurrence_pattern:
+                  $ref: '#/components/schemas/RecurrencePattern'
+                reminder_time:
+                  type: string
+                  description: ISO 8601 duration format (e.g., "PT24H" for 24 hours before due date)
+      responses:
+        '201':
+          description: Task created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/tasks/{id}:
+    get:
+      summary: Get specific task
+      description: Retrieve details of a specific task by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Task details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      summary: Update task (Phase 4 + new features)
+      description: Update an existing task with support for all new features
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 255
+                description:
+                  type: string
+                completed:
+                  type: boolean
+                due_date:
+                  type: string
+                  format: date-time
+                priority:
+                  type: string
+                  enum: [low, medium, high, urgent]
+                tags:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 10
+                recurrence_pattern:
+                  $ref: '#/components/schemas/RecurrencePattern'
+                reminder_time:
+                  type: string
+                  description: ISO 8601 duration format
+      responses:
+        '200':
+          description: Task updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # New Phase 5 specific endpoints
+  /api/tasks/{id}/recurrence:
+    put:
+      summary: Update recurrence pattern for a task
+      description: Set or modify the recurrence pattern for a specific task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecurrencePattern'
+      responses:
+        '200':
+          description: Recurrence pattern updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/tasks/{id}/remind:
+    post:
+      summary: Set reminder for a task
+      description: Configure a reminder to be sent before the task's due date
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reminder_time
+              properties:
+                reminder_time:
+                  type: string
+                  description: ISO 8601 duration format before due date
+                channel:
+                  type: string
+                  enum: [email, push, sms]
+                  default: push
+      responses:
+        '200':
+          description: Reminder configured successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/tasks/search:
+    post:
+      summary: Advanced search across tasks
+      description: Search tasks using complex filters and full-text search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query:
+                  type: string
+                  description: Full-text search term
+                filters:
+                  type: object
+                  properties:
+                    priority:
+                      type: array
+                      items:
+                        type: string
+                        enum: [low, medium, high, urgent]
+                    tags:
+                      type: array
+                      items:
+                        type: string
+                    due_date_range:
+                      type: object
+                      properties:
+                        start:
+                          type: string
+                          format: date-time
+                        end:
+                          type: string
+                          format: date-time
+                    completed:
+                      type: boolean
+                sort:
+                  type: object
+                  properties:
+                    by:
+                      type: string
+                      enum: [due_date, priority, created_at, title]
+                    order:
+                      type: string
+                      enum: [asc, desc]
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 20
+                offset:
+                  type: integer
+                  minimum: 0
+                  default: 0
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TodoItem'
+                  total:
+                    type: integer
+                  query_time:
+                    type: number
+                    format: float
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  schemas:
+    TodoItem:
+      type: object
+      required:
+        - id
+        - user_id
+        - title
+        - completed
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier for the task
+        user_id:
+          type: string
+          format: uuid
+          description: Owner of the task
+        title:
+          type: string
+          maxLength: 255
+          description: Task title
+        description:
+          type: string
+          description: Extended task description
+        completed:
+          type: boolean
+          description: Completion status
+        due_date:
+          type: string
+          format: date-time
+          description: When the task is due
+        priority:
+          type: string
+          enum: [low, medium, high, urgent]
+          description: Task priority level
+        tags:
+          type: array
+          items:
+            type: string
+          maxItems: 10
+          description: Task category tags
+        recurrence_pattern:
+          $ref: '#/components/schemas/RecurrencePattern'
+        reminder_time:
+          type: string
+          description: Duration before due date for reminder
+        next_occurrence:
+          type: string
+          format: date-time
+          description: For recurring tasks, when next instance occurs
+        created_at:
+          type: string
+          format: date-time
+          description: When task was created
+        updated_at:
+          type: string
+          format: date-time
+          description: When task was last updated
+
+    RecurrencePattern:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum: [daily, weekly, monthly, yearly, custom]
+          description: Recurrence frequency type
+        interval:
+          type: integer
+          minimum: 1
+          default: 1
+          description: How often to repeat (every N units)
+        days_of_week:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 6
+          description: Which days of week for weekly recurrence (0=Sunday, 6=Saturday)
+        days_of_month:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+            maximum: 31
+          description: Which days of month for monthly recurrence
+        end_date:
+          type: string
+          format: date-time
+          description: When recurrence should end
+        occurrence_count:
+          type: integer
+          minimum: 1
+          description: Maximum number of occurrences
+        exceptions:
+          type: array
+          items:
+            type: string
+            format: date-time
+          description: Specific dates to skip in recurrence
+
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: string
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: string
+    BadRequest:
+      description: Invalid request data
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: string

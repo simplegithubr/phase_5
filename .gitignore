@@ -1,0 +1,39 @@
+# Node.js / Frontend
+node_modules/
+dist/
+build/
+frontend/.next/      # Ignore Next.js build output
+*.log
+.env*
+
+# Python / Backend
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+*.egg-info/
+
+# Reserved / problematic files
+backend/nul          # Windows reserved file
+nul                  # just in case
+
+# Universal
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
+
+# Helm
+.helmignore
+charts/
+Chart.yaml.orig
+*.tgz
+
+# Dapr / other
+dapr/
+specs/
+phase_5/specs/
+k8s/backend-secret.yaml  # secrets should not be pushed

@@ -1,0 +1,88 @@
+version: '3.8'
+
+services:
+  # Phase 5 Consumer Services
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+      dockerfile: Dockerfile
+    container_name: notification-service
+    ports:
+      - "8001:8001"
+    environment:
+      - LOG_LEVEL=INFO
+    networks:
+      - todo-network
+    depends_on:
+      - kafka
+
+  recurring-task-service:
+    build:
+      context: ./services/recurring-task-service
+      dockerfile: Dockerfile
+    container_name: recurring-task-service
+    ports:
+      - "8002:8002"
+    environment:
+      - LOG_LEVEL=INFO
+      - BACKEND_API_URL=http://backend:8000
+    networks:
+      - todo-network
+    depends_on:
+      - kafka
+
+  audit-log-service:
+    build:
+      context: ./services/audit-log-service
+      dockerfile: Dockerfile
+    container_name: audit-log-service
+    ports:
+      - "8003:8003"
+    environment:
+      - LOG_LEVEL=INFO
+    volumes:
+      - audit-logs:/tmp
+    networks:
+      - todo-network
+    depends_on:
+      - kafka
+
+  # Kafka (Redpanda) - Message Broker
+  kafka:
+    image: docker.redpanda.com/redpandadata/redpanda:latest
+    container_name: kafka
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://kafka:9092,external://localhost:19092
+      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr internal://kafka:8082,external://localhost:18082
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr kafka:33145
+      - --advertise-rpc-addr kafka:33145
+      - --smp 1
+      - --memory 1G
+      - --mode dev-container
+      - --default-log-level=info
+    ports:
+      - "19092:19092"
+      - "18081:18081"
+      - "18082:18082"
+      - "9644:9644"
+    networks:
+      - todo-network
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  audit-logs:
+
+networks:
+  todo-network:
+    external: true
